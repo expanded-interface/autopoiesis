@@ -1,0 +1,1 @@
+var a=class e extends Event{static{this.type="setSimulatorTimeOfDay"}constructor(t){super(e.type,{bubbles:!0,composed:!0}),this.timeOfDay=t}},i=class s extends Event{static{this.type="setSimulatorDayNight"}constructor(t){super(s.type,{bubbles:!0,composed:!0}),this.enabled=t}};export{a,i as b};

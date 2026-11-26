@@ -1,0 +1,738 @@
+import{l as a,ld as i,n as s,wf as _}from"./chunk-GDXHTCDY.js";var e=n=>Number.isInteger(n)?`${n}.0`:`${n}`,d=`
+#include <clipping_planes_pars_vertex>
+varying vec2 vUv;
+void main() {
+    vUv = uv;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+    #include <clipping_planes_vertex>
+}
+`;var C="#c5e0fe",p=11.5,E=33.5,w=.04,D=.14;var m=.73,T=.1,I="#dbeeff",G="#eff9ff",P=.07,O=.3,N=.067,g=Math.PI/4,h=1e-4,S=.001,u=`
+#include <clipping_planes_pars_fragment>
+
+float panelClipAlpha() {
+    vec4 diffuseColor = vec4(1.0);
+    #include <clipping_planes_fragment>
+    return diffuseColor.a;
+}
+
+// SDF for a rounded box in 2D.
+float sdRoundedBox(vec2 p, vec2 b, float r) {
+    vec2 d = abs(p) - (b - r);
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+}
+`,R=u+`
+#include <common>
+#include <dithering_pars_fragment>
+
+varying vec2 vUv;
+
+uniform vec2 u_resolution;
+uniform float u_opacity;
+uniform float u_card_corner_radius;
+uniform float u_edge_margin;
+uniform vec4 u_cursor_spotlight_color;
+uniform vec2 u_cursor_uv;
+uniform float u_show_glow;
+uniform float u_glow_press_length;
+uniform float u_glow_press_fill;
+uniform vec2 u_cursor_uv_2;
+uniform float u_show_glow_2;
+uniform float u_glow_press_length_2;
+uniform float u_glow_press_fill_2;
+uniform vec4 u_glow_pressed_rim_color;
+uniform vec4 u_glow_pressed_fill_color;
+uniform float u_debug;
+uniform vec4 u_corner_color;
+uniform vec2 u_corner_sign;
+uniform float u_corner_alpha;
+uniform float u_corner_press;
+uniform vec2 u_corner_sign_2;
+uniform float u_corner_alpha_2;
+uniform float u_corner_press_2;
+
+const float RESIZE_CORNER_ARC_WIDTH = ${e(15)};
+const float RESIZE_CORNER_ARC_LENGTH = ${e(33)};
+const float RESIZE_CORNER_ARC_GAP = ${e(31)};
+const float RESIZE_CORNER_ARC_PRESSED_WIDTH = ${e(p)};
+const float RESIZE_CORNER_ARC_PRESSED_GAP = ${e(E)};
+const float EDGE_GLOW_RIM_WIDTH = ${e(3)};
+const float EDGE_GLOW_FADE_ALPHA = ${e(m)};
+const float EDGE_GLOW_FADE_WIDTH = ${e(53)};
+const float EDGE_GLOW_FLAT_RADIUS = ${e(74)};
+const float EDGE_GLOW_RADIUS = ${e(206)};
+const float EDGE_GLOW_PRESSED_FADE_LENGTH = ${e(42)};
+const float EDGE_GLOW_PRESSED_FLAT_RADIUS = ${e(71)};
+const float EDGE_GLOW_PRESSED_RADIUS = ${e(163)};
+const float CORNER_DIAGONAL_ANGLE = ${e(g)};
+const float EDGE_NORMAL_EPSILON = ${e(h)};
+const float EDGE_ALPHA_EPSILON = ${e(S)};
+
+// The point on the band's outer border reached from p by moving straight
+// away from the card's rounded rect. Rim points map to themselves, and unlike
+// the nearest rim point this stays continuous across the band beside the
+// card's rounded corners. Matches edgeRimPoint in WebGPUUIMaterials.ts.
+vec2 edgeRimPoint(
+    vec2 p,
+    vec2 innerHalfSize,
+    float innerRadius,
+    vec2 halfSize,
+    float outerRadius
+) {
+    vec2 a = abs(p);
+    vec2 v = a - (innerHalfSize - innerRadius);
+    vec2 n = min(v.x, v.y) > 0.0
+        ? normalize(v)
+        : (v.x > v.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+    vec2 center = halfSize - outerRadius;
+    vec2 toLine = (halfSize - a) / max(n, vec2(EDGE_NORMAL_EPSILON));
+    vec2 w = a - center;
+    float b = dot(w, n);
+    float toCircle =
+        sqrt(max(0.0, b * b - dot(w, w) + outerRadius * outerRadius)) - b;
+    float t = a.x + n.x * toLine.y <= center.x
+        ? toLine.y
+        : (a.y + n.y * toLine.x <= center.y ? toLine.x : toCircle);
+    return (step(0.0, p) * 2.0 - 1.0) * (a + n * t);
+}
+
+// Flat-topped window around a cursor, with a linear falloff, shortened as
+// press goes to 1. It uses the straight-line distance from the cursor to the
+// pixel's rim point, so the band's fade toward the card follows the rim's
+// window, the lit stretch shortens as the cursor moves toward the card,
+// and near a corner it wraps round the corner. Matches edgeGlowWindow in
+// WebGPUUIMaterials.ts.
+float edgeGlowWindow(
+    vec2 p,
+    vec2 cursorP,
+    vec2 innerHalfSize,
+    float innerRadius,
+    vec2 halfSize,
+    float outerRadius,
+    float press
+) {
+    vec2 rimP = edgeRimPoint(p, innerHalfSize, innerRadius, halfSize, outerRadius);
+    float dist = length(rimP - cursorP);
+    float flatRadius = mix(
+        EDGE_GLOW_FLAT_RADIUS,
+        EDGE_GLOW_PRESSED_FLAT_RADIUS,
+        press
+    );
+    float glowRadius = mix(EDGE_GLOW_RADIUS, EDGE_GLOW_PRESSED_RADIUS, press);
+    return 1.0 - clamp(
+        (dist - flatRadius) / (glowRadius - flatRadius),
+        0.0,
+        1.0
+    );
+}
+
+// Straight-alpha src drawn over dst. Matches over in WebGPUUIMaterials.ts.
+vec4 over(vec4 src, vec4 dst) {
+    float outA = src.a + dst.a * (1.0 - src.a);
+    vec3 rgb = outA > EDGE_ALPHA_EPSILON
+        ? (src.rgb * src.a + dst.rgb * dst.a * (1.0 - src.a)) /
+            max(outA, EDGE_ALPHA_EPSILON)
+        : vec3(0.0);
+    return vec4(rgb, outA);
+}
+
+// Coverage of a round-capped arc concentric with the card's rounded corner,
+// centered on the corner's diagonal. Pressing thins it from the inside over
+// the same angle. Matches cornerArc in WebGPUUIMaterials.ts.
+float cornerArc(
+    vec2 p,
+    vec2 corner,
+    float alpha,
+    float press,
+    vec2 innerHalfSize,
+    float innerRadius,
+    float aa
+) {
+    if (alpha <= 0.0 || any(lessThan(p * corner, vec2(0.0)))) return 0.0;
+    float halfAngle = min(
+        CORNER_DIAGONAL_ANGLE,
+        0.5 * RESIZE_CORNER_ARC_LENGTH / (innerRadius + RESIZE_CORNER_ARC_GAP)
+    );
+    float radius = innerRadius +
+        mix(RESIZE_CORNER_ARC_GAP, RESIZE_CORNER_ARC_PRESSED_GAP, press);
+    vec2 q = abs(p) - (innerHalfSize - innerRadius);
+    float angle = clamp(
+        atan(q.y, q.x),
+        CORNER_DIAGONAL_ANGLE - halfAngle,
+        CORNER_DIAGONAL_ANGLE + halfAngle
+    );
+    float d = length(q - radius * vec2(cos(angle), sin(angle)));
+    float halfWidth = 0.5 *
+        mix(RESIZE_CORNER_ARC_WIDTH, RESIZE_CORNER_ARC_PRESSED_WIDTH, press);
+    return alpha * (1.0 - smoothstep(halfWidth - aa, halfWidth + aa, d));
+}
+
+void main() {
+    vec2 pixelRes = u_resolution;
+    vec2 pos = vUv * pixelRes;
+    vec2 size = pixelRes;
+    vec2 center = size * 0.5;
+    vec2 p = pos - center;
+    vec2 halfSize = size * 0.5;
+
+    float margin = max(0.0, u_edge_margin);
+    vec2 innerHalfSize = max(vec2(0.0), halfSize - margin);
+    float innerRadius = min(
+        max(0.0, u_card_corner_radius),
+        min(innerHalfSize.x, innerHalfSize.y)
+    );
+    // The band's outer corners are centred on the card's sharp corners
+    // rather than on its rounded ones.
+    float outerRadius = min(margin, min(halfSize.x, halfSize.y));
+    float distToEdge = sdRoundedBox(p, halfSize, outerRadius);
+
+    float aa = fwidth(distToEdge);
+    float alphaMask = 1.0 - smoothstep(-0.5 * aa, 0.5 * aa, distToEdge);
+
+    if (alphaMask < EDGE_ALPHA_EPSILON) discard;
+
+    vec4 debugColor = vec4(0.0);
+
+    float distToInner = sdRoundedBox(p, innerHalfSize, innerRadius);
+    float innerAA = fwidth(distToInner);
+    float edgeBandMask = smoothstep(
+        -0.5 * innerAA,
+        0.5 * innerAA,
+        distToInner
+    );
+
+    if (u_debug > 0.5) {
+        if (distToInner < 0.0) {
+            debugColor = vec4(0.0, 1.0, 0.0, 0.4);
+        } else if (distToEdge < 0.0) {
+            debugColor = vec4(1.0, 0.0, 0.0, 0.4);
+        }
+        debugColor.a *= alphaMask;
+    }
+
+    float glowWindow = 0.0;
+    float glowWeight = 0.0;
+    float glowPressFill = 0.0;
+
+    if (u_show_glow > 0.0) {
+        float slotWindow = u_show_glow * edgeGlowWindow(
+            p,
+            u_cursor_uv * size - halfSize,
+            innerHalfSize,
+            innerRadius,
+            halfSize,
+            outerRadius,
+            u_glow_press_length
+        );
+        glowWindow = max(glowWindow, slotWindow);
+        glowWeight += slotWindow;
+        glowPressFill += slotWindow * u_glow_press_fill;
+    }
+
+    if (u_show_glow_2 > 0.0) {
+        float slotWindow = u_show_glow_2 * edgeGlowWindow(
+            p,
+            u_cursor_uv_2 * size - halfSize,
+            innerHalfSize,
+            innerRadius,
+            halfSize,
+            outerRadius,
+            u_glow_press_length_2
+        );
+        glowWindow = max(glowWindow, slotWindow);
+        glowWeight += slotWindow;
+        glowPressFill += slotWindow * u_glow_press_fill_2;
+    }
+
+    // Where two glows overlap, blend their press states by window strength.
+    glowPressFill /= max(glowWeight, EDGE_ALPHA_EPSILON);
+
+    // A thin rim on the band's outer border over a fill toward the card: a
+    // quadratic fade while hovered, an exponential one reaching the card when
+    // pressed.
+    float rimCoverage = smoothstep(
+        -EDGE_GLOW_RIM_WIDTH - aa,
+        -EDGE_GLOW_RIM_WIDTH,
+        distToEdge
+    );
+    float inward = max(0.0, -distToEdge - EDGE_GLOW_RIM_WIDTH);
+    float hoverFade = max(0.0, 1.0 - inward / EDGE_GLOW_FADE_WIDTH);
+    float fade = mix(
+        EDGE_GLOW_FADE_ALPHA * hoverFade * hoverFade,
+        exp(-inward / EDGE_GLOW_PRESSED_FADE_LENGTH),
+        glowPressFill
+    );
+    // The rim is fully opaque, as is the pressed fill where it starts.
+    float glowAlpha = glowWindow * max(rimCoverage, fade) * edgeBandMask;
+
+    float corner = max(
+        cornerArc(
+            p,
+            u_corner_sign,
+            u_corner_alpha,
+            u_corner_press,
+            innerHalfSize,
+            innerRadius,
+            aa
+        ),
+        cornerArc(
+            p,
+            u_corner_sign_2,
+            u_corner_alpha_2,
+            u_corner_press_2,
+            innerHalfSize,
+            innerRadius,
+            aa
+        )
+    );
+
+    vec3 hoverRGB = u_cursor_spotlight_color.rgb;
+    vec4 glow = vec4(
+        mix(
+            mix(hoverRGB, u_glow_pressed_fill_color.rgb, glowPressFill),
+            mix(hoverRGB, u_glow_pressed_rim_color.rgb, glowPressFill),
+            rimCoverage
+        ),
+        u_cursor_spotlight_color.a * glowAlpha
+    );
+    // The hovered resize corner's arc is drawn over the glow.
+    vec4 arc = vec4(u_corner_color.rgb, u_corner_color.a * corner);
+    vec4 accumColor = over(arc, glow);
+
+    accumColor.a *= alphaMask;
+
+    if (u_debug > 0.5) {
+        accumColor = mix(accumColor, debugColor, debugColor.a);
+        accumColor.a = max(accumColor.a, debugColor.a);
+    }
+
+    accumColor.a *= u_opacity;
+
+    gl_FragColor = accumColor;
+
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    #include <dithering_fragment>
+}
+`,v=u+`
+float rand(vec2 n) {
+	return fract(sin(dot(n, vec2(12.9898, 4.1414))) * 43758.5453);
+}
+
+#include <dithering_pars_fragment>
+#define MAX_GRADIENT_STOPS 4
+#define PI 3.14159265359
+
+// Paint Types.
+#define PAINT_TYPE_SOLID 0
+#define PAINT_TYPE_GRADIENT 1
+
+// Gradient Types.
+#define GRADIENT_TYPE_LINEAR 0
+#define GRADIENT_TYPE_RADIAL 1
+#define GRADIENT_TYPE_ANGULAR 2
+#define GRADIENT_TYPE_DIAMOND 3
+
+// Interpolate color stops across a 1D scalar index range [0..1].
+// Shared by both fill meshes and radius/distance edge blended vectors (like Shadows).
+vec4 mixGradientStops(
+    float t,
+    int numStops,
+    float stops[MAX_GRADIENT_STOPS],
+    vec4 colors[MAX_GRADIENT_STOPS]
+) {
+    if (numStops < 1) return vec4(0.0);
+    if (numStops < 2) return colors[0];
+
+    float finalT = clamp(t, 0.0, 1.0);
+    vec4 color = colors[0];
+
+    for (int i = 0; i < MAX_GRADIENT_STOPS - 1; i++) {
+        if (i >= numStops - 1) break;
+
+        float t0 = stops[i];
+        float t1 = stops[i+1];
+
+        if (finalT >= t0 && finalT <= t1) {
+            float range = t1 - t0;
+            float localT = (finalT - t0) / max(0.0001, range);
+            color = mix(colors[i], colors[i+1], localT);
+            break;
+        }
+    }
+
+    // Boundary checks.
+    if (finalT < stops[0]) color = colors[0];
+    if (finalT > stops[numStops-1]) color = colors[numStops-1];
+
+    return color;
+}
+
+vec4 getGradientColor(
+    vec2 uv,
+    vec2 resolution,
+    int type,
+    vec2 center,
+    vec2 scale,
+    float rotation,
+    int numStops,
+    float stops[MAX_GRADIENT_STOPS],
+    vec4 colors[MAX_GRADIENT_STOPS]
+) {
+    if (numStops < 1) return vec4(0.0);
+    if (numStops < 2) return colors[0];
+
+    // 1. Transform UV.
+    // Center logic: user provided center (default 0.5, 0.5).
+    // We shift UV so that center is at (0,0).
+    vec2 p = uv - center;
+
+    // Rotation.
+    float c = cos(-rotation);
+    float s = sin(-rotation);
+    mat2 rot = mat2(c, -s, s, c);
+    p = rot * p;
+
+    // Scale.
+    // Expand feature = Divide coord.
+    vec2 safeScale = vec2(
+        abs(scale.x) < 0.001 ? 0.001 : scale.x,
+        abs(scale.y) < 0.001 ? 0.001 : scale.y
+    );
+    p = p / safeScale;
+
+    // 2. Calculate t (0 to 1 position in gradient).
+    float t = 0.0;
+
+    if (type == GRADIENT_TYPE_LINEAR) {
+        // Defined along X axis (after rotation).
+        // Maps x range [-0.5, 0.5] to [0.0, 1.0].
+        t = p.x + 0.5;
+    }
+    else if (type == GRADIENT_TYPE_RADIAL) {
+        // Distance from center.
+        // t=0 at center. t=1 at radius 0.5.
+        t = length(p) * 2.0;
+    }
+    else if (type == GRADIENT_TYPE_ANGULAR) {
+        // Conic gradient.
+        // atan(y, x). range -PI to PI.
+        // Standard math angle (0 = Right, CCW).
+        float angle = atan(-p.y, p.x);
+        // Map to 0..1.
+        t = (angle / (2.0 * PI)) + 0.5;
+    }
+    else if (type == GRADIENT_TYPE_DIAMOND) {
+        // |x| + |y| (Manhattan distance).
+        // Edge at 0.5 => |0.5| + |0| = 0.5.
+        // t = (abs x + abs y) * 2.
+        t = (abs(p.x) + abs(p.y)) * 2.0;
+    }
+
+    // Clamp t.
+    t = clamp(t, 0.0, 1.0);
+
+    return mixGradientStops(t, numStops, stops, colors);
+}
+
+varying vec2 vUv;
+
+uniform vec2 u_resolution;
+uniform float u_opacity;
+uniform float u_corner_radius;
+uniform vec4 u_corner_radii;
+uniform float u_drop_shadow_margin;
+
+// 1. Fill Uniforms
+uniform int u_has_fill;
+uniform int u_fill_gradientType;
+uniform int u_fill_paintType;
+uniform vec4 u_fill_solidColor;
+uniform float u_fill_rotation;
+uniform vec2 u_fill_center;
+uniform vec2 u_fill_scale;
+uniform float u_fill_gradientStops[MAX_GRADIENT_STOPS];
+uniform vec4 u_fill_gradientColors[MAX_GRADIENT_STOPS];
+uniform int u_fill_numStops;
+
+// 2. Stroke Uniforms
+uniform int u_has_stroke;
+uniform int u_stroke_gradientType;
+uniform int u_stroke_paintType;
+uniform vec4 u_stroke_solidColor;
+uniform float u_stroke_rotation;
+uniform vec2 u_stroke_center;
+uniform vec2 u_stroke_scale;
+uniform float u_stroke_gradientStops[MAX_GRADIENT_STOPS];
+uniform vec4 u_stroke_gradientColors[MAX_GRADIENT_STOPS];
+uniform int u_stroke_numStops;
+uniform float u_stroke_width;
+uniform float u_stroke_align; // Offset from edge (-1=inside, 0=center, 1=outside)
+
+// 3. Inner Shadow Uniforms
+uniform int u_has_inner_shadow;
+uniform int u_inner_gradientType;
+uniform int u_inner_paintType;
+uniform vec4 u_inner_solidColor;
+uniform float u_inner_rotation;
+uniform vec2 u_inner_center;
+uniform vec2 u_inner_scale;
+uniform float u_inner_gradientStops[MAX_GRADIENT_STOPS];
+uniform vec4 u_inner_gradientColors[MAX_GRADIENT_STOPS];
+uniform int u_inner_numStops;
+uniform float u_inner_blur;
+uniform vec2 u_inner_position;
+uniform float u_inner_spread;
+uniform float u_inner_falloff;
+
+// 4. Drop Shadow Uniforms
+uniform int u_has_drop_shadow;
+uniform int u_drop_gradientType;
+uniform int u_drop_paintType;
+uniform vec4 u_drop_solidColor;
+uniform float u_drop_rotation;
+uniform vec2 u_drop_center;
+uniform vec2 u_drop_scale;
+uniform float u_drop_gradientStops[MAX_GRADIENT_STOPS];
+uniform vec4 u_drop_gradientColors[MAX_GRADIENT_STOPS];
+uniform int u_drop_numStops;
+uniform float u_drop_blur;
+uniform vec2 u_drop_position;
+uniform float u_drop_spread;
+uniform float u_drop_falloff;
+
+void main() {
+    float clippingAlpha = panelClipAlpha();
+
+    // Setup Coordinates
+    vec2 pos = vUv * u_resolution;
+    vec2 size = u_resolution;
+    vec2 p = pos - (size * 0.5);
+
+    // Content box is size minus drop shadow margin
+    vec2 contentSize = size - (u_drop_shadow_margin * 2.0);
+    vec2 contentHalfSize = contentSize * 0.5;
+
+    // Stroke shift for caster sizing
+    float strokeShift = 0.0;
+    if (u_has_stroke != 0 && u_stroke_width > 0.001) {
+        if (u_stroke_align > 0.0) strokeShift = u_stroke_width; // Outside
+        else if (u_stroke_align > -0.5) strokeShift = u_stroke_width * 0.5; // Center
+    }
+
+    vec2 casterHalfSize = contentHalfSize + vec2(strokeShift);
+    vec2 qCorner = (p.x > 0.0) ? u_corner_radii.xy : u_corner_radii.zw;
+    float pickedCornerR = (p.y > 0.0) ? qCorner.x : qCorner.y;
+    float rawCornerR = (pickedCornerR >= 0.0) ? pickedCornerR : u_corner_radius;
+    float baseEffR = min(rawCornerR, min(contentHalfSize.x, contentHalfSize.y));
+    float casterEffR = baseEffR + strokeShift;
+
+    // ----------------------------------------------------
+    // 1. Drop Shadow Pass
+    // ----------------------------------------------------
+    vec4 dropColor = vec4(0.0);
+    if (u_has_drop_shadow != 0) {
+        float casterDist = sdRoundedBox(p, casterHalfSize, casterEffR);
+        float casterAA = fwidth(casterDist);
+        float cutoutAlpha = smoothstep(-0.5 * casterAA, 0.5 * casterAA, casterDist);
+
+        if (cutoutAlpha > 0.001) {
+            vec2 shadowPos = p - u_drop_position;
+            float shadowDist = sdRoundedBox(shadowPos, casterHalfSize, casterEffR) - u_drop_spread;
+            float blur = max(1.0, u_drop_blur);
+            float shadowAlpha = 1.0 - smoothstep(0.0, blur, shadowDist);
+            shadowAlpha = pow(max(0.0, shadowAlpha), max(0.001, u_drop_falloff));
+
+            if (u_drop_paintType == PAINT_TYPE_SOLID) {
+                dropColor = u_drop_solidColor;
+            } else if (u_drop_paintType == PAINT_TYPE_GRADIENT) {
+                if (u_drop_gradientType == GRADIENT_TYPE_RADIAL) {
+                    float d = sdRoundedBox(p - u_drop_position, casterHalfSize, casterEffR);
+                    float t = clamp(d / max(0.001, u_drop_blur), 0.0, 1.0);
+                    dropColor = mixGradientStops(
+                        t,
+                        u_drop_numStops,
+                        u_drop_gradientStops,
+                        u_drop_gradientColors
+                    );
+                } else {
+                    dropColor = getGradientColor(
+                        vUv, u_resolution,
+                        u_drop_gradientType,
+                        u_drop_center,
+                        u_drop_scale,
+                        u_drop_rotation,
+                        u_drop_numStops,
+                        u_drop_gradientStops,
+                        u_drop_gradientColors
+                    );
+                }
+            }
+            dropColor.a *= shadowAlpha * cutoutAlpha * u_opacity;
+        }
+    }
+
+    // ----------------------------------------------------
+    // 2. Base Fill Pass
+    // ----------------------------------------------------
+    vec4 surfaceColor = vec4(0.0);
+    float dist = sdRoundedBox(p, contentHalfSize, baseEffR);
+    float aa = fwidth(dist);
+    float fillAlphaMask = 1.0 - smoothstep(-0.5 * aa, 0.5 * aa, dist);
+
+    if (fillAlphaMask > 0.001 && u_has_fill != 0) {
+        vec4 fillColor = vec4(0.0);
+        if (u_fill_paintType == PAINT_TYPE_SOLID) {
+            fillColor = u_fill_solidColor;
+        } else if (u_fill_paintType == PAINT_TYPE_GRADIENT) {
+            fillColor = getGradientColor(
+                vUv, u_resolution,
+                u_fill_gradientType,
+                u_fill_center,
+                u_fill_scale,
+                u_fill_rotation,
+                u_fill_numStops,
+                u_fill_gradientStops,
+                u_fill_gradientColors
+            );
+        }
+
+        // ------------------------------------------------
+        // 3. Inner Shadow Composite (onto Base Fill)
+        // ------------------------------------------------
+        if (u_has_inner_shadow != 0) {
+            float strokeInset = 0.0;
+            if (u_has_stroke != 0 && u_stroke_width > 0.001 && u_stroke_align < 0.5) {
+                if (u_stroke_align < -0.5) strokeInset = u_stroke_width; // Inside
+                else strokeInset = u_stroke_width * 0.5; // Center
+            }
+
+            vec2 shadowZoneHalfSize = max(vec2(0.0), contentHalfSize - vec2(strokeInset));
+            float innerEffR = max(0.0, rawCornerR - strokeInset);
+            innerEffR = min(innerEffR, min(shadowZoneHalfSize.x, shadowZoneHalfSize.y));
+
+            float innerDist = sdRoundedBox(p, shadowZoneHalfSize, innerEffR);
+            float innerAA = fwidth(innerDist);
+            float innerAlphaMask = 1.0 - smoothstep(-0.5 * innerAA, 0.5 * innerAA, innerDist);
+
+            if (innerAlphaMask > 0.001) {
+                vec4 innerColor = vec4(0.0);
+                if (u_inner_paintType == PAINT_TYPE_SOLID) {
+                    innerColor = u_inner_solidColor;
+                } else if (u_inner_paintType == PAINT_TYPE_GRADIENT) {
+                    if (u_inner_gradientType == GRADIENT_TYPE_RADIAL) {
+                        float d = sdRoundedBox(p - u_inner_position, contentHalfSize, baseEffR);
+                        float t = clamp(-d / max(0.001, u_inner_blur), 0.0, 1.0);
+                        innerColor = mixGradientStops(
+                            t,
+                            u_inner_numStops,
+                            u_inner_gradientStops,
+                            u_inner_gradientColors
+                        );
+                    } else {
+                        innerColor = getGradientColor(
+                            vUv, u_resolution,
+                            u_inner_gradientType,
+                            u_inner_center,
+                            u_inner_scale,
+                            u_inner_rotation,
+                            u_inner_numStops,
+                            u_inner_gradientStops,
+                            u_inner_gradientColors
+                        );
+                    }
+                }
+
+                float blur = max(0.001, u_inner_blur);
+                float totalInset = u_inner_spread + blur;
+                vec2 bSmall = shadowZoneHalfSize - totalInset;
+                float rSmall = max(0.0, innerEffR - totalInset);
+
+                vec2 p_rel = p - u_inner_position;
+                float dSmall = sdRoundedBox(p_rel, bSmall, rSmall);
+                float shadowVal = smoothstep(0.0, blur, dSmall);
+                float shadowStrength = pow(clamp(shadowVal, 0.0, 1.0), max(0.001, u_inner_falloff));
+                float innerFinalA = innerColor.a * shadowStrength * innerAlphaMask;
+
+                // Composite inner shadow over fill
+                fillColor.rgb = mix(fillColor.rgb, innerColor.rgb, innerFinalA);
+                fillColor.a = max(fillColor.a, innerFinalA);
+            }
+        }
+
+        surfaceColor = vec4(fillColor.rgb, fillColor.a * fillAlphaMask * u_opacity);
+    }
+
+    // ----------------------------------------------------
+    // 4. Stroke Pass
+    // ----------------------------------------------------
+    vec4 strokeResult = vec4(0.0);
+    if (u_has_stroke != 0 && u_stroke_width > 0.001) {
+        float shift = u_stroke_align * (u_stroke_width * 0.5);
+        float dStroke = dist - shift;
+        float halfWidth = u_stroke_width * 0.5;
+        float strokeDist = abs(dStroke) - halfWidth;
+
+        float strokeAA = fwidth(dist);
+        float strokeMask = 1.0 - smoothstep(-0.5 * strokeAA, 0.5 * strokeAA, strokeDist);
+
+        if (strokeMask > 0.001) {
+            vec4 strokeColor = vec4(0.0);
+            if (u_stroke_paintType == PAINT_TYPE_SOLID) {
+                strokeColor = u_stroke_solidColor;
+            } else if (u_stroke_paintType == PAINT_TYPE_GRADIENT) {
+                strokeColor = getGradientColor(
+                    vUv, u_resolution,
+                    u_stroke_gradientType,
+                    u_stroke_center,
+                    u_stroke_scale,
+                    u_stroke_rotation,
+                    u_stroke_numStops,
+                    u_stroke_gradientStops,
+                    u_stroke_gradientColors
+                );
+            }
+            strokeResult = vec4(strokeColor.rgb, strokeColor.a * strokeMask * u_opacity);
+        }
+    }
+
+    // ----------------------------------------------------
+    // 5. Final Composite (Accurate Un-Premultiplied Over Composite)
+    // ----------------------------------------------------
+    vec4 color = vec4(0.0);
+
+    // Surface over DropShadow
+    float surfaceOverDropA = surfaceColor.a + dropColor.a * (1.0 - surfaceColor.a);
+    if (surfaceOverDropA > 0.0001) {
+        color.rgb = (surfaceColor.rgb * surfaceColor.a + dropColor.rgb * dropColor.a * (1.0 - surfaceColor.a)) / surfaceOverDropA;
+        color.a = surfaceOverDropA;
+    }
+
+    // Stroke over Surface + DropShadow
+    if (strokeResult.a > 0.0001) {
+        float finalA = strokeResult.a + color.a * (1.0 - strokeResult.a);
+        if (finalA > 0.0001) {
+            color.rgb = (strokeResult.rgb * strokeResult.a + color.rgb * color.a * (1.0 - strokeResult.a)) / finalA;
+            color.a = finalA;
+        }
+    }
+
+    if (color.a < 0.001) discard;
+
+    gl_FragColor = color;
+    gl_FragColor.a *= clippingAlpha;
+
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    #include <dithering_fragment>
+}
+`,f=class extends _{constructor(n){super({vertexShader:d,fragmentShader:`
+        #include <clipping_planes_pars_fragment>
+        void main() {
+          vec4 diffuseColor = vec4(1.0, 0.0, 1.0, 1.0);
+          #include <clipping_planes_fragment>
+          gl_FragColor = diffuseColor;
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,clipping:!0,transparent:!0,toneMapped:!1,side:a,forceSinglePass:!0,dithering:!0,...n,uniforms:{u_time:{value:0},u_resolution:{value:new i(1,1)},u_opacity:{value:1},...n?.uniforms}})}},o,l,t;function k(n){o=n,n||(t=void 0)}function x(n){l=n,t=void 0}function L(){return o||!l?Promise.resolve():(t??=l().then(()=>{}),t)}function c(n){return{u_time:{value:0},u_resolution:{value:new i(1,1)},u_opacity:{value:1},...n}}function b(n){let r=c(n.uniforms);return o?o.createUnifiedPanelMaterial({...n,uniforms:r}):new f({fragmentShader:v,side:n.side??a,depthWrite:n.depthWrite??!0,uniforms:r})}function W(n){let r=c(n.uniforms);return o?o.createCardEdgeMaterial({...n,uniforms:r}):new f({fragmentShader:R,side:n.side??s,depthWrite:n.depthWrite??!1,uniforms:r})}export{e as a,C as b,p as c,E as d,w as e,D as f,m as g,T as h,I as i,G as j,P as k,O as l,N as m,g as n,h as o,S as p,k as q,x as r,L as s,b as t,W as u};
