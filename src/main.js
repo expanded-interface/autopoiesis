@@ -407,10 +407,15 @@ class Experience extends xb.Script {
   onSelectStart(event) {
     sound.wake();
     if (this.mode !== 'hub') return;
-    const id = event.source?.controller?.userData?.id; const user = xb.core.user;
-    const ids = id !== undefined ? [id] : (xb.core.input?.controllers || []).map((_, k) => k);
-    const p = this.pieces[this.next]; const c = p.getWorldPosition(new THREE.Vector3()); const sph = new THREE.Sphere(c, SPH_R * 1.6);
-    for (const k of ids) { const ray = user.getRay?.(k); if (ray && ray.intersectsSphere(sph)) { this.enter(this.next); return; } }
+    const p = this.pieces[this.next]; const c = p.getWorldPosition(new THREE.Vector3());
+    const src = event.source?.controller || event.target;
+    const ctrls = (xb.core.input?.controllers || []).filter(Boolean);
+    const list = src && ctrls.includes(src) ? [src] : ctrls;
+    for (const ctl of list) {
+      const ray = this.rayOf(ctl); if (!ray) continue;
+      const to = c.clone().sub(ray.origin).normalize();
+      if (to.dot(ray.direction) > Math.cos(THREE.MathUtils.degToRad(14))) { this.enter(this.next); return; } // 14° de tolerancia
+    }
     if (event.target && (event.target === p.hit || event.surface === p.hit)) this.enter(this.next);
   }
   onButton() {
@@ -492,21 +497,33 @@ class Experience extends xb.Script {
     this.say('Lo que se produce a sí mismo', 'Tres piezas te esperan.', 'Apunta a la esfera activa y selecciónala', ''); this.refreshLabels();
   }
 
+  // rayo de un control: el de XR Blocks si existe; si no, desde la pose del propio control
+  rayOf(ctl) {
+    const k = (xb.core.input?.controllers || []).indexOf(ctl);
+    const r = k >= 0 ? xb.core.user.getRay?.(k) : null;
+    if (r && r.direction.lengthSq() > 0.5 && r.origin.lengthSq() > 1e-6) return r;
+    if (!ctl.matrixWorld) return null;
+    const o = ctl.getWorldPosition(new THREE.Vector3()); if (o.lengthSq() < 1e-6) return null;
+    const d = new THREE.Vector3(0, 0, -1).applyQuaternion(ctl.getWorldQuaternion(new THREE.Quaternion()));
+    return new THREE.Ray(o, d);
+  }
   // ------------------------------------------------ sondas (manos, controles, rayos)
   probes() {
     const out = []; const input = xb.core.input; const user = xb.core.user;
     const ctrls = input?.controllers || [];
     ctrls.forEach((c, id) => {
-      if (!c || c.userData?.connected === false) return;
+      if (!c || c.userData?.connected === false || id === 2) return;   // 2 = mirada (cabeza), no es una mano
       const pos = c.getWorldPosition(new THREE.Vector3()); if (pos.lengthSq() < 1e-6) return;
       out.push({key: 'c' + id, p: pos, r: 0.1});
       if (c.userData?.selected && this.cur >= 0) { // apuntando de lejos: punto del rayo a la distancia de la pieza
-        const ray = user.getRay?.(id); const P = this.pieces[this.cur];
+        const ray = this.rayOf(c); const P = this.pieces[this.cur];
         if (ray) { const d = ray.origin.distanceTo(P.getWorldPosition(tmpV)); out.push({key: 'r' + id, p: ray.at(d, new THREE.Vector3()), r: 0.12}); }
       }
     });
-    const hands = user?.hands;
-    if (hands) for (const hI of [0, 1]) { const tip = hands.getIndexTip?.(hI); if (tip) { const p = tip.getWorldPosition(new THREE.Vector3()); if (p.lengthSq() > 1e-6) out.push({key: 'h' + hI, p, r: 0.07}); } }
+    const H = user?.hands?.hands; // seguimiento de manos: yemas y muñeca de cada mano visible
+    if (H) for (const hI of [0, 1]) { const hand = H[hI]; if (!hand?.visible || !hand.joints) continue;
+      for (const [j, r] of [['index-finger-tip', 0.07], ['middle-finger-tip', 0.07], ['wrist', 0.1]]) {
+        const jt = hand.joints[j]; if (!jt) continue; const p = jt.getWorldPosition(new THREE.Vector3()); if (p.lengthSq() > 1e-6) out.push({key: `h${hI}${j}`, p, r}); } }
     if (this.debugProbe) out.push({key: 'dbg', p: this.debugProbe.clone(), r: 0.1});
     return out;
   }
@@ -637,18 +654,28 @@ class Experience extends xb.Script {
 }
 
 // ---------------------------------------------------------------- arranque
+const IS_HEADSET = /OculusBrowser|Quest|Pico|Wolvic|VR/i.test(navigator.userAgent);
 const options = new xb.Options();
+if (IS_HEADSET) options.formFactor = 'vr';   // en el visor nunca abrir el simulador
 options.enableVR();            // Quest 2: VR inmersivo con nuestro cielo y suelo
+Object.assign(options.xrButton, {startText: 'Entrar en VR', endText: 'Salir de VR', invalidText: 'Este navegador no puede abrir VR', startSimulatorText: 'Abrir simulador'});
 options.enableHands();         // manos (opcional) + controles
 options.enableReticles();
 // simulador de escritorio: sin la sala por defecto (nuestro mundo ya tiene cielo y suelo)
 options.simulator.environments = [{name: 'Tres esferas', manifestPath: 'sim.json'}];
 options.simulator.renderToRenderTexture = false;
 options.setAppTitle?.('Lo que se produce a sí mismo');
-options.setAppDescription?.('Tres piezas, tres gestos, un símbolo. Usa controles o manos.');
+options.setAppDescription?.('Tres piezas, tres gestos, un símbolo. Ponte de pie, con 2 × 2 m libres. Usa los controles o tus manos.');
 const app = new Experience();
 xb.add(app);
 // teclado en el simulador: F = un paso
 addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') app.keySteps = (app.keySteps || 0) + 1; sound.wake(); });
 addEventListener('pointerdown', () => sound.wake());
+// diagnóstico visible en la página (útil en el Quest): errores y estado de WebXR
+const diag = document.getElementById('diag'); const DEBUG = new URLSearchParams(location.search).has('debug');
+const note = (t) => { if (diag) diag.textContent = (diag.textContent + '\n' + t).split('\n').slice(-8).join('\n'); };
+addEventListener('error', (e) => note('error: ' + (e.message || e.error)));
+addEventListener('unhandledrejection', (e) => note('error: ' + (e.reason?.message || e.reason)));
+const _err = console.error.bind(console); console.error = (...a) => { _err(...a); if (String(a[0]).includes('session')) note(String(a[0]) + ' ' + (a[1]?.message || a[1] || '')); };
+if (DEBUG && navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then((ok) => note(`WebXR immersive-vr: ${ok ? 'sí' : 'no'} · ${IS_HEADSET ? 'visor' : 'escritorio'}`));
 xb.init(options);

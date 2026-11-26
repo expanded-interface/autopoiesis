@@ -19,7 +19,9 @@ La carpeta `docs/` ya trae la app compilada.
 2. En el repositorio entra a **Settings → Pages**.
 3. En **Source** elige **Deploy from a branch**, luego la rama `main` y la carpeta `/docs`, y guarda.
 4. En uno o dos minutos la app queda en `https://<usuario>.github.io/<repositorio>/`.
-5. Abre esa URL en el **Quest Browser** y toca **Enter XR**.
+5. Abre esa URL en el **Quest Browser**, sin agregarle parámetros, y toca **Entrar en VR**.
+
+Si algo falla en el visor, abre la URL con `?debug` al final: abajo a la izquierda aparecen el estado de WebXR y los errores.
 
 ```bash
 git init
@@ -51,7 +53,7 @@ Con `?formFactor=desktop&lite` se cargan menos puntos.
 Para probar en el Quest por cable, sin publicar:
 1. Activa el modo desarrollador y conecta el visor por USB.
 2. Ejecuta `npm run serve` y, en otra terminal, `npm run quest`.
-3. En el Quest Browser abre `http://localhost:8080`.
+3. En el Quest Browser abre `http://localhost:8080` y toca **Entrar en VR**.
 
 ## Estructura
 

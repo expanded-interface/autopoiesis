@@ -4,9 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <title>Lo que se produce a sí mismo · XR</title>
-<style>html,body{margin:0;height:100%;background:#ebe8ef;overflow:hidden;font-family:system-ui,sans-serif}</style>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@200;300;400&display=swap" rel="stylesheet">
+<style>
+  html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; overscroll-behavior: none;
+    font-family: Outfit, system-ui, sans-serif; color: #2c2740;
+    background: radial-gradient(120% 90% at 20% 15%, #f3d9e4 0%, transparent 55%),
+                radial-gradient(90% 80% at 85% 80%, #d3ecdf 0%, transparent 55%),
+                linear-gradient(180deg, #e4e1f0 0%, #f2ebe7 70%, #e6e3f1 100%); }
+  canvas { display: block; }
+  /* Botón de XR Blocks: sin esta regla queda fuera de la pantalla, bajo el lienzo */
+  #XRButtonWrapper { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    justify-content: center; align-items: center; gap: 1.6rem; text-align: center; padding: 24px;
+    pointer-events: none; }
+  #XRButtonWrapper > * { pointer-events: auto; }
+  #XRButtonWrapper h1 { font-weight: 200; font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.05; margin: 0;
+    letter-spacing: -0.02em; color: #2c2740; max-width: 14ch; }
+  #XRButtonWrapper p { margin: 0; max-width: 34rem; font-size: 1.1rem; font-weight: 300; color: #5f5876; }
+  .XRButton { font: 400 1.5rem Outfit, system-ui, sans-serif; color: #fff; background: #2c2740; border: 0;
+    border-radius: 9999px; padding: 22px 46px; min-width: 260px; min-height: 64px; cursor: pointer;
+    box-shadow: 0 10px 40px rgba(70, 55, 110, .25); transition: transform .2s ease; }
+  .XRButton:hover { transform: scale(1.03); }
+  .XRButton:active { transform: scale(.98); }
+  .XRButton:disabled { opacity: .45; cursor: default; }
+  .XRButton[hidden], .XRButton[style*="display: none"] { display: none; }
+  .XRButtonError { font-size: 1rem; color: #b3123f; background: rgba(255,255,255,.6); border-radius: 14px; padding: 10px 16px; }
+  #diag { position: fixed; left: 12px; bottom: 10px; z-index: 11; font: 12px/1.4 ui-monospace, monospace; color: #5f5876;
+    pointer-events: none; white-space: pre; }
+</style>
 </head>
 <body>
+<div id="diag"></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
