@@ -3,71 +3,70 @@
 Experiencia WebXR para **Meta Quest 2** hecha con [XR Blocks](https://github.com/google/xrblocks) 0.25 y three.js 0.186.
 Tres piezas de nubes de puntos (Hakea, Corazones, Sendero). Cada pieza tiene una sola interacción, cada interacción deja un trazo y los tres trazos forman el símbolo final de la persona.
 
-| Pieza | Interacción | Cómo se hace en el visor | Trazo |
+| Pieza | Interacción | En el visor | Trazo |
 |---|---|---|---|
-| N·01 Hakea | Perturbar y reparar | Pasa la mano (seguimiento de manos) o el control a través de las hojas. También funciona apuntando con el gatillo apretado. La planta se dispersa y se rehace sola. | gesto |
-| N·02 Corazones | Tu presencia cambia la estructura | Acércate despacio para abrirla. Aléjate o muévete rápido para que se recoja. | pulso |
-| N·03 Sendero | El camino se hace al andar | Camina, o marca el paso en tu lugar (se detecta el balanceo de la cabeza). Son 16 pasos. | recorrido |
+| N·01 Hakea | Perturbar y reparar | Pasa la mano o el control por las hojas, o apunta con el gatillo apretado. La planta se dispersa y se rehace sola. | gesto |
+| N·02 Corazones | Tu presencia cambia la estructura | Acércate despacio para que se abra. Aléjate o muévete rápido para que se recoja. | pulso |
+| N·03 Sendero | El camino se hace al andar | Camina, o marca el paso en tu lugar. Son 16 pasos. | recorrido |
 
-El cierre compone los tres trazos en un símbolo frente a ti y después lo deja en el suelo, a tus pies.
+Al final, los tres trazos se componen frente a ti en tu símbolo, que después queda en el suelo, a tus pies.
 
-**Énfasis de cada gesto:** respuesta en los puntos (rosado, dispersión, borde de crecimiento), corchetes y etiquetas del detector, ondas en el suelo, sonido sintetizado y vibración de los controles.
+## Publicar con GitHub Pages
 
-## Estructura
+La carpeta `docs/` ya trae la app compilada.
 
-```
-dist/            ← lo que se publica (estático, autocontenido)
-  index.html
-  js/            ← app empaquetada con three + XR Blocks
-  data/          ← nubes de puntos submuestreadas (70 000 pts c/u) + meta.json
-  sim.json       ← sala vacía para el simulador de escritorio
-src/main.js      ← todo el código de la experiencia
-src/font-outfit.js ← tipografía Outfit en MSDF con tildes (la Inter por defecto no las trae)
-build.mjs        ← empaquetado con esbuild
-```
-
-## Probar en el computador (simulador)
+1. Sube este repositorio a GitHub (los comandos están más abajo).
+2. En el repositorio entra a **Settings → Pages**.
+3. En **Source** elige **Deploy from a branch**, luego la rama `main` y la carpeta `/docs`, y guarda.
+4. En uno o dos minutos la app queda en `https://<usuario>.github.io/<repositorio>/`.
+5. Abre esa URL en el **Quest Browser** y toca **Enter XR**.
 
 ```bash
-npm run serve
-# abre http://localhost:8080/?formFactor=desktop
+git init
+git add .
+git commit -m "Tres esferas XR"
+git branch -M main
+git remote add origin https://github.com/<usuario>/<repositorio>.git
+git push -u origin main
 ```
+
+## Desarrollo
+
+```bash
+npm install
+npm run build   # regenera docs/ a partir de src/ y public/
+npm run serve   # http://localhost:8080/?formFactor=desktop  (simulador de escritorio)
+```
+
+Después de cambiar el código, ejecuta `npm run build` y sube los cambios de `docs/` junto con los de `src/`.
 
 Controles del simulador:
 - **Clic derecho y arrastrar:** mirar.
 - **W A S D:** caminar.
 - **Clic izquierdo:** seleccionar. Mantenerlo apretado y arrastrar sobre la hakea la perturba.
-- **F:** un paso (sirve para probar el sendero).
-- Para entrar a una esfera, apúntala con el clic, o mírala fijo 2 segundos.
+- **F:** un paso.
 
-Con `?formFactor=desktop&lite` se cargan menos puntos, para computadores lentos.
+Con `?formFactor=desktop&lite` se cargan menos puntos.
 
-## Abrir en el Quest 2
+Para probar en el Quest por cable, sin publicar:
+1. Activa el modo desarrollador y conecta el visor por USB.
+2. Ejecuta `npm run serve` y, en otra terminal, `npm run quest`.
+3. En el Quest Browser abre `http://localhost:8080`.
 
-WebXR exige un origen seguro: HTTPS, o `localhost`.
+## Estructura
 
-**Opción A · por cable (lo más rápido para probar)**
-1. Activa el modo desarrollador del Quest y conéctalo por USB.
-2. En el computador ejecuta `npm run serve`, y en otra terminal `npm run quest`, que hace `adb reverse tcp:8080 tcp:8080`.
-3. En el Quest Browser abre `http://localhost:8080` y toca **Enter XR**.
-
-**Opción B · publicar la carpeta `dist/`** en un hosting con HTTPS (GitHub Pages, Netlify, Vercel…) y abrir esa URL en el Quest Browser.
-
-Experiencia **de pie**, área mínima recomendada de **2 × 2 m**. Las esferas vienen hacia ti, así que no hace falta salir del guardián. Para el sendero basta con marcar el paso en el lugar.
-
-## Recompilar
-
-```bash
-npm install
-npm run build
+```
+src/main.js          experiencia completa (escena, interacciones, trazos, símbolo, UI, audio, hápticos)
+src/font-outfit.js   tipografía Outfit en MSDF con tildes (la Inter por defecto no las trae)
+public/              archivos estáticos: index.html, nubes de puntos (data/), sala vacía del simulador
+docs/                salida compilada que publica GitHub Pages
+build.mjs            empaquetado con esbuild
 ```
 
-Los valores que vale la pena ajustar están al principio de `src/main.js`: `RING_R`, `NODE_H`, `POINTS_XR` (puntos por pieza en el visor), `STEPS_GOAL`, y en `NODES` la escala, la distancia y los textos de cada pieza.
+Los valores que vale la pena ajustar están al principio de `src/main.js`: `POINTS_XR` (puntos por pieza en el visor; bájalo si el Quest va lento), `RING_R`, `NODE_H`, `STEPS_GOAL`, y en `NODES` la escala, la distancia y los textos de cada pieza.
 
-## Pendiente de verificar en el dispositivo
+## Créditos
 
-Se probó todo el flujo en el simulador de escritorio. En el Quest 2 hay que confirmar:
-- la tasa de cuadros con 3 × 42 000 puntos (si baja, reducir `POINTS_XR`);
-- la sensibilidad de la detección de pasos en el lugar (umbral de 1,2 cm de balanceo);
-- la intensidad de la vibración;
-- la legibilidad del texto de los paneles.
+- Nubes de puntos: [expanded-interface/PLY_Files](https://github.com/expanded-interface/PLY_Files), submuestreadas a 70 000 puntos por pieza.
+- Tipografía: Outfit (SIL Open Font License).
+- Marco: autopoiesis, de Humberto Maturana y Francisco Varela.
