@@ -659,6 +659,7 @@ const options = new xb.Options();
 if (IS_HEADSET) options.formFactor = 'vr';   // en el visor nunca abrir el simulador
 options.enableVR();            // Quest 2: VR inmersivo con nuestro cielo y suelo
 Object.assign(options.xrButton, {startText: 'Entrar en VR', endText: 'Salir de VR', invalidText: 'Este navegador no puede abrir VR', startSimulatorText: 'Abrir simulador'});
+options.webxrOptionalFeatures = ['local-floor'];   // Quest 2: sin 'bounded-floor' ni 'unbounded'
 options.enableHands();         // manos (opcional) + controles
 options.enableReticles();
 // simulador de escritorio: sin la sala por defecto (nuestro mundo ya tiene cielo y suelo)
@@ -673,9 +674,37 @@ addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') app.key
 addEventListener('pointerdown', () => sound.wake());
 // diagnóstico visible en la página (útil en el Quest): errores y estado de WebXR
 const diag = document.getElementById('diag'); const DEBUG = new URLSearchParams(location.search).has('debug');
+// el Quest puede "ofrecer" una sesión con su propio botón; la desactivamos para usar solo la nuestra
+try { if (navigator.xr && 'offerSession' in navigator.xr) Object.defineProperty(navigator.xr, 'offerSession', {value: undefined, configurable: true}); } catch (e) {}
 const note = (t) => { if (diag) diag.textContent = (diag.textContent + '\n' + t).split('\n').slice(-8).join('\n'); };
 addEventListener('error', (e) => note('error: ' + (e.message || e.error)));
 addEventListener('unhandledrejection', (e) => note('error: ' + (e.reason?.message || e.reason)));
 const _err = console.error.bind(console); console.error = (...a) => { _err(...a); if (String(a[0]).includes('session')) note(String(a[0]) + ' ' + (a[1]?.message || a[1] || '')); };
 if (DEBUG && navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then((ok) => note(`WebXR immersive-vr: ${ok ? 'sí' : 'no'} · ${IS_HEADSET ? 'visor' : 'escritorio'}`));
-xb.init(options);
+// Inicio de VR a prueba de Quest 2: prueba configuraciones de menos a más simples
+// y, si no hay suelo ('local-floor'), usa 'local' bajando el origen 1,6 m.
+async function startXR(mgr) {
+  if (mgr.currentSession || mgr.waitingForXRSession) return;
+  mgr.waitingForXRSession = true; sound.wake();
+  const configs = [{optionalFeatures: ['local-floor', 'hand-tracking']}, {optionalFeatures: ['local-floor']}, {}];
+  let session = null, lastErr = null;
+  for (const cfg of configs) {
+    try { session = await navigator.xr.requestSession('immersive-vr', cfg); break; }
+    catch (e) { lastErr = e; note(`VR ${JSON.stringify(cfg.optionalFeatures || [])}: ${e.name} ${e.message}`); if (e.name !== 'NotSupportedError') break; }
+  }
+  mgr.waitingForXRSession = false;
+  if (!session) { mgr.dispatchEvent({type: 'sessionerror', error: lastErr}); return; }
+  const r = xb.core.renderer; let floor = true;
+  try { await session.requestReferenceSpace('local-floor'); r.xr.setReferenceSpaceType('local-floor'); }
+  catch (e) { floor = false; r.xr.setReferenceSpaceType('local'); note('VR: sin local-floor, uso local'); }
+  await mgr.onSessionStartedInternal(session);
+  if (!floor && r.xr.getReferenceSpace?.()) {
+    const base = r.xr.getReferenceSpace();
+    r.xr.setReferenceSpace(base.getOffsetReferenceSpace(new XRRigidTransform({x: 0, y: -1.6, z: 0})));
+  }
+  if (DEBUG) note('VR iniciado · ' + (session.enabledFeatures || []).join(', '));
+}
+Promise.resolve(xb.init(options)).then(() => {
+  const mgr = xb.core.webXRSessionManager;
+  if (mgr) mgr.startSession = () => { startXR(mgr).catch((e) => { mgr.waitingForXRSession = false; note('VR: ' + e.message); mgr.dispatchEvent({type: 'sessionerror', error: e}); }); };
+});
